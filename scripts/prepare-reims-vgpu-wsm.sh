@@ -9,7 +9,7 @@ PATCH="$ROOT/packaging/patches"
 
 need_repo() {
   local dir="$1" expected="$2" label="$3"
-  [[ -d "$dir/.git" ]] || { echo "Missing $label checkout: $dir" >&2; exit 2; }
+  [[ -e "$dir/.git" ]] || { echo "Missing $label checkout: $dir" >&2; exit 2; }
   local actual
   actual="$(git -C "$dir" rev-parse HEAD)"
   [[ "$actual" == "$expected" ]] || {
