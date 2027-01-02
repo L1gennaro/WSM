@@ -96,6 +96,8 @@ def wait_for_owner(args) -> bool:
 
 
 def run(args) -> int:
+    if args.powershell:
+        os.environ["WSM_POWERSHELL"] = str(args.powershell)
     state = State(args.state_file, args.instance_id)
     match = APPLE_USB_ID.fullmatch(args.instance_id)
     if not match:
@@ -161,6 +163,7 @@ def main(argv=None) -> int:
     parser.add_argument("--parent-pid", type=int, required=True)
     parser.add_argument("--qemu-pid", type=int, required=True)
     parser.add_argument("--heartbeat-timeout", type=float, default=10.0)
+    parser.add_argument("--powershell", type=Path)
     args = parser.parse_args(argv)
     try:
         return run(args)
