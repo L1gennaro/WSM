@@ -144,6 +144,32 @@ jobs:
           Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $qemuBin 'libusb-1.0.dll') | Format-List
           Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $driverDir 'libusb0.sys') | Format-List
 
+      - name: Bundle the reversible Windows USB driver supervisor
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qemuRoot = Join-Path $env:GITHUB_WORKSPACE 'runtime/reims-ctl/qemu/current'
+          $driverRoot = Join-Path $qemuRoot 'driver'
+          $pythonRoot = Join-Path $driverRoot 'python'
+          $pwshRoot = Join-Path $qemuRoot 'deps/powershell'
+          New-Item -ItemType Directory -Force -Path $driverRoot,$pythonRoot,$pwshRoot | Out-Null
+          foreach ($file in @('driver_pipe.py','driver-session.ps1','wsm-usb-driver-session.py','NOTICE.txt')) {
+            Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-usb/$file") -Destination $driverRoot -Force
+          }
+          $pythonExe = (Get-Command python.exe -ErrorAction Stop).Source
+          $pythonHome = Split-Path -Parent $pythonExe
+          Get-ChildItem -LiteralPath $pythonHome -Force | Copy-Item -Destination $pythonRoot -Recurse -Force
+          $pwshExe = (Get-Command pwsh.exe -ErrorAction Stop).Source
+          $pwshHome = Split-Path -Parent $pwshExe
+          Get-ChildItem -LiteralPath $pwshHome -Force | Copy-Item -Destination $pwshRoot -Recurse -Force
+          & (Join-Path $pythonRoot 'python.exe') -m py_compile (Join-Path $driverRoot 'driver_pipe.py') (Join-Path $driverRoot 'wsm-usb-driver-session.py')
+          if ($LASTEXITCODE -ne 0) { throw 'The packaged Python USB supervisor failed its syntax check.' }
+          $version = & (Join-Path $pwshRoot 'pwsh.exe') -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.Major'
+          if ($LASTEXITCODE -ne 0 -or [int]($version | Select-Object -Last 1) -lt 7) { throw 'The packaged PowerShell 7 runtime failed its version check.' }
+          if (!(Test-Path -LiteralPath (Join-Path $driverRoot 'amd64/libusb0.sys'))) { throw 'The signed libusb0 driver is missing from the supervisor package.' }
+          Write-Host "Packaged Python from $pythonHome"
+          Write-Host "Packaged PowerShell from $pwshHome"
+
       - name: Verify the built QEMU exposes the exact iPhone instance selector
         shell: pwsh
         run: |
@@ -162,5 +188,6 @@ jobs:
           path: |
             runtime/reims-ctl/qemu/current/bin/**
             runtime/reims-ctl/qemu/current/driver/**
+            runtime/reims-ctl/qemu/current/deps/powershell/**
           if-no-files-found: error
           retention-days: 14
