@@ -153,4 +153,4 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -m py_compile scripts/windows-usb/driver_pipe.py
+          python -m py_compile scripts/windows-usb/driver_pipe.py scripts/windows-usb/wsm-usb-driver-session.py
