@@ -90,6 +90,10 @@ public:
         std::set<std::string> present;
         for (const auto& d : devices) present.insert(key(d, devices));
         for (auto it = manual_off_.begin(); it != manual_off_.end();) it = present.count(*it) ? std::next(it) : manual_off_.erase(it);
+        // A failed attach is throttled to three attempts while the device remains plugged in.
+        // Clear that throttle when the device disappears so a later replug gets a fresh retry budget.
+        for (auto it = failures_.begin(); it != failures_.end();)
+            it = present.count(it->first) ? std::next(it) : failures_.erase(it);
         for (const auto& d : devices) {
             const std::string k = key(d, devices);
             if (!is_ios_device(d) || attached_.count(k) || manual_off_.count(k)) continue;
