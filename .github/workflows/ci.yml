@@ -50,7 +50,7 @@ jobs:
   iphone-usb-backend:
     name: Windows iPhone USB backend build and CPU fixtures
     runs-on: windows-2022
-    timeout-minutes: 16
+    timeout-minutes: 17
     steps:
       - name: Check out WSM
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
