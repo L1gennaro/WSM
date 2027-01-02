@@ -135,6 +135,12 @@ replace_once(
 )
 
 replace_once(
+    "    (void)libusb_set_option(ctx, LIBUSB_OPTION_USE_USBDK);\n",
+    "    /* The exact Windows PnP identity extension requires the native backend; UsbDk cannot expose it. */\n",
+    "native Windows backend for exact PnP identity"
+)
+
+replace_once(
     "    DEFINE_PROP_UINT32(\"productid\", USBHostDevice, match.product_id, 0),\n",
     "    DEFINE_PROP_UINT32(\"productid\", USBHostDevice, match.product_id, 0),\n"
     "#ifdef CONFIG_WIN32\n"
