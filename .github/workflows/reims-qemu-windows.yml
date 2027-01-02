@@ -69,6 +69,21 @@ jobs:
           & $bash -lc ('export PATH="/c/Program Files/Git/cmd:$PATH" && cd "' + $root + '" && bash scripts/prepare-reims-vgpu-wsm.sh')
           if ($LASTEXITCODE -ne 0) { throw "Pinned source preparation failed: $LASTEXITCODE" }
 
+      - name: Set up Python for the QEMU USB source patch
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Apply exact iPhone USB identity patch to QEMU
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qemuSource = Join-Path $env:GITHUB_WORKSPACE 'upstream/reims-vgpu/vendor/qemu'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts/patch-qemu-iphone-usb.py') $qemuSource
+          if ($LASTEXITCODE -ne 0) { throw "QEMU iPhone USB source patch failed: $LASTEXITCODE" }
+          git -C $qemuSource diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'QEMU USB patch has whitespace errors.' }
+
       - name: Build Reims vGPU and patched Windows QEMU
         shell: pwsh
         env:
