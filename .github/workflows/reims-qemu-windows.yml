@@ -1,0 +1,146 @@
+name: Reims QEMU Windows iPhone USB runtime
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/reims-qemu-windows.yml'
+      - 'packaging/patches/**'
+      - 'scripts/build-reims-vgpu.ps1'
+      - 'scripts/prepare-reims-vgpu-wsm.sh'
+      - 'scripts/patch-qemu-iphone-usb.py'
+      - 'scripts/windows-usb/**'
+      - 'src/wsm-runtime/include/wsm/usb_*.hpp'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reims-qemu-windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-runtime:
+    name: Build patched Reims QEMU and stage iPhone USB runtime
+    runs-on: windows-2022
+    timeout-minutes: 100
+    steps:
+      - name: Check out WSM
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out pinned Reims vGPU and QEMU
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: steelbrain/reims-vgpu
+          ref: 26fbaaa675014cdc7ba1ddc39b953fd1bbc42420
+          path: upstream/reims-vgpu
+          submodules: true
+          persist-credentials: false
+
+      - name: Check out pinned metal2vulkan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: steelbrain/metal2vulkan
+          ref: 2b45a18b5315fa8ef5f16dda3a90eba8834ba461
+          path: upstream/metal2vulkan-wsm
+          persist-credentials: false
+
+      - name: Set up MSYS2 CLANG64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          install: git python
+
+      - name: Prepare the exact WSM-patched Reims and QEMU sources
+        shell: pwsh
+        env:
+          WSM_MSYS2_ROOT: C:\msys64
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bash = Join-Path $env:WSM_MSYS2_ROOT 'usr\bin\bash.exe'
+          $cygpath = Join-Path $env:WSM_MSYS2_ROOT 'usr\bin\cygpath.exe'
+          if (!(Test-Path -LiteralPath $bash)) { throw "MSYS2 bash not found: $bash" }
+          $root = (& $cygpath -u $env:GITHUB_WORKSPACE).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'Could not convert the WSM checkout path for MSYS2.' }
+          & $bash -lc "cd '$root' && bash scripts/prepare-reims-vgpu-wsm.sh"
+          if ($LASTEXITCODE -ne 0) { throw "Pinned source preparation failed: $LASTEXITCODE" }
+
+      - name: Build Reims vGPU and patched Windows QEMU
+        shell: pwsh
+        env:
+          WSM_ROOT: ${{ github.workspace }}
+          WSM_MSYS2_ROOT: C:\msys64
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & (Join-Path $env:GITHUB_WORKSPACE 'scripts/build-reims-vgpu.ps1')
+          if ($LASTEXITCODE -ne 0) { throw "Reims/QEMU build failed: $LASTEXITCODE" }
+
+      - name: Build the patched native Windows libusb backend
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git clone https://github.com/tqmane/reims-libusb.git vendor/reims-libusb
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone the pinned Reims libusb source.' }
+          git -C vendor/reims-libusb checkout 2d3ddf9a9f8b905c8944ea2a4a0bf76d98feb9d4
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the pinned Reims libusb revision.' }
+          $compiler = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $programFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+          $sdkRoot = Join-Path $programFilesX86 'Windows Kits/10'
+          $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') |
+            Where-Object { $_.Name.StartsWith('10.') } |
+            Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
+          if (-not $sdkVersion) { throw 'Windows SDK headers were not found.' }
+          $testScript = Join-Path $env:GITHUB_WORKSPACE 'vendor/reims-libusb/tests/windows_instance_id.ps1'
+          $scriptText = Get-Content -LiteralPath $testScript -Raw
+          $old = '$vc = [IO.Path]::GetFullPath((Join-Path $CompilerDirectory ''../../..''))'
+          $new = '$vc = [IO.Path]::GetFullPath($env:VCToolsInstallDir)'
+          $patched = $scriptText.Replace($old, $new)
+          if ($patched -eq $scriptText) { throw 'Could not apply the MSVC toolchain-root correction to the libusb fixture script.' }
+          Set-Content -LiteralPath $testScript -Value $patched -Encoding utf8NoBOM -NoNewline
+          $output = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-backend'
+          & $testScript -Output $output -CompilerDirectory $compiler -SdkDirectory $sdkRoot -SdkVersion $sdkVersion
+          if ($LASTEXITCODE -ne 0) { throw "Patched native libusb build failed: $LASTEXITCODE" }
+          if (!(Test-Path -LiteralPath (Join-Path $output 'libusb-1.0.dll'))) { throw 'Patched libusb DLL was not produced.' }
+
+      - name: Stage patched libusb and signed USB driver beside QEMU
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qemuBin = Join-Path $env:GITHUB_WORKSPACE 'runtime/reims-ctl/qemu/current/bin'
+          if (!(Test-Path -LiteralPath (Join-Path $qemuBin 'qemu-system-x86_64.exe'))) {
+            throw "The patched Reims QEMU executable is missing from the expected runtime directory: $qemuBin"
+          }
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-backend/libusb-1.0.dll') -Destination (Join-Path $qemuBin 'libusb-1.0.dll') -Force
+          $driverDir = Join-Path $env:GITHUB_WORKSPACE 'runtime/reims-ctl/qemu/current/driver/amd64'
+          $driverPackage = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-driver'
+          & (Join-Path $env:GITHUB_WORKSPACE 'scripts/windows-usb/prepare-driver-package.ps1') -DriverDirectory $driverDir -QemuBin $qemuBin
+          if ($LASTEXITCODE -ne 0) { throw "Signed USB driver staging failed: $LASTEXITCODE" }
+          if (!(Test-Path -LiteralPath (Join-Path $driverDir 'libusb0.sys'))) { throw 'Signed libusb-win32 driver was not staged.' }
+          if (!(Test-Path -LiteralPath (Join-Path $qemuBin 'libusbK.dll'))) { throw 'libusbK.dll was not staged beside QEMU.' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $qemuBin 'libusb-1.0.dll') | Format-List
+          Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $driverDir 'libusb0.sys') | Format-List
+
+      - name: Verify the built QEMU exposes the exact iPhone instance selector
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qemu = Join-Path $env:GITHUB_WORKSPACE 'runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64.exe'
+          $help = & $qemu -device usb-host,help 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "Built QEMU could not load usb-host: $help" }
+          if ($help -notmatch 'host-instance-id') { throw "Built QEMU does not expose host-instance-id. Output: $help" }
+          & $qemu --version
+          if ($LASTEXITCODE -ne 0) { throw 'Built QEMU version check failed.' }
+
+      - name: Upload complete Reims QEMU Windows runtime
+        uses: actions/upload-artifact@v7
+        with:
+          name: wsm-reims-qemu-iphone-usb-win-x64
+          path: |
+            runtime/reims-ctl/qemu/current/bin/**
+            runtime/reims-ctl/qemu/current/driver/**
+          if-no-files-found: error
+          retention-days: 14
