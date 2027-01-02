@@ -11,9 +11,10 @@ $WsmRoot = if ($env:WSM_ROOT) { $env:WSM_ROOT } else { (Resolve-Path (Join-Path 
 $WsmRoot = $WsmRoot.TrimEnd('\')
 if (Test-Path "$WsmRoot\env.ps1") { . "$WsmRoot\env.ps1" }
 
-$msysBash = "$WsmRoot\toolchains\msys64\usr\bin\bash.exe"
-if (-not (Test-Path $msysBash)) {
-    throw "MSYS2 not found at $WsmRoot\toolchains\msys64."
+$MsysRoot = if ($env:WSM_MSYS2_ROOT) { $env:WSM_MSYS2_ROOT.TrimEnd('\\') } else { Join-Path $WsmRoot "toolchains\msys64" }
+$msysBash = Join-Path $MsysRoot "usr\bin\bash.exe"
+if (-not (Test-Path -LiteralPath $msysBash)) {
+    throw "MSYS2 not found at $MsysRoot. Set WSM_MSYS2_ROOT or place it in $WsmRoot\toolchains\msys64."
 }
 
 # The same folder as an MSYS path: F:\WSM -> /f/WSM.
