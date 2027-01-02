@@ -1,0 +1,70 @@
+name: iPhone USB backend - Windows native build
+
+on:
+  push:
+    branches: [fix/issue-326-iphone-usb-backend]
+    paths:
+      - '.github/workflows/iphone-usb-backend.yml'
+      - 'packaging/patches/REIMS-LIBUSB-SOURCE.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-usb-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build patched libusb and run CPU-only Windows fixtures
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Check out WSM
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out pinned Reims libusb
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tqmane/reims-libusb
+          ref: 2d3ddf9a9f8b905c8944ea2a4a0bf76d98feb9d4
+          path: vendor/reims-libusb
+          persist-credentials: false
+
+      - name: Initialize MSVC x64 build environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build patched libusb and run no-device fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = Split-Path (Get-Command cl.exe -ErrorAction Stop).Source
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'
+          $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory |
+            Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
+          if (-not $sdkVersion) { throw 'Windows SDK headers were not found.' }
+          $output = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-backend'
+          & (Join-Path $env:GITHUB_WORKSPACE 'vendor/reims-libusb/tests/windows_instance_id.ps1') `
+            -Output $output -CompilerDirectory $compiler -SdkDirectory $sdkRoot -SdkVersion $sdkVersion
+          if ($LASTEXITCODE -ne 0) { throw "Native USB fixtures failed: $LASTEXITCODE" }
+          $dll = Join-Path $output 'libusb-1.0.dll'
+          if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw 'Patched libusb DLL was not produced.' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath $dll | Format-List
+
+      - name: Upload patched libusb build
+        uses: actions/upload-artifact@v7
+        with:
+          name: wsm-iphone-usb-libusb-win-x64
+          path: |
+            build/iphone-usb-backend/libusb-1.0.dll
+            build/iphone-usb-backend/libusb-1.0.lib
+            build/iphone-usb-backend/windows_instance_id.exe
+            build/iphone-usb-backend/windows_libusbk_loader.exe
+            build/iphone-usb-backend/windows_reset_status.exe
+          if-no-files-found: error
+          retention-days: 14
