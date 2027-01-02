@@ -53,6 +53,9 @@ class ShellExecuteInfo(ct.Structure):
 
 
 def powershell():
+    override = os.environ.get("WSM_POWERSHELL")
+    if override and Path(override).is_file():
+        return override
     bundled = Path(__file__).resolve().parent.parent / "deps" / "powershell" / "pwsh.exe"
     if bundled.is_file():
         return str(bundled)
