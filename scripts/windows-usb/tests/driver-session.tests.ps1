@@ -36,6 +36,22 @@ public static class ReimsUsbMutexFixture {
     }
 }
 '@
+Add-Type -TypeDefinition @'
+using System.IO;
+using System.Threading;
+public static class ReimsUsbPipeFixture {
+    public static Thread SendAfter(Stream stream, byte value, int milliseconds) {
+        var thread = new Thread(() => {
+            Thread.Sleep(milliseconds);
+            stream.WriteByte(value);
+            stream.Flush();
+        });
+        thread.IsBackground = true;
+        thread.Start();
+        return thread;
+    }
+}
+'@
 $lockName = 'Local\ReimsUsbFixture-' + [guid]::NewGuid().ToString('N')
 $peerLock = [Threading.Mutex]::new($false, $lockName)
 $ourLock = [Threading.Mutex]::new($false, $lockName)
@@ -266,6 +282,30 @@ function Test-ManualReplug {
     } finally { $client.Dispose(); $server.Dispose(); $owner.Dispose() }
 }
 Test-ManualReplug
+
+function Test-PersistentManagedSession {
+    $owner = [Diagnostics.Process]::GetCurrentProcess()
+    $token = [guid]::NewGuid().ToString('N')
+    $server = Open-SessionPipe $owner $token
+    $client = [IO.Pipes.NamedPipeClientStream]::new('.', "reims-usb-$token", 'InOut', 'Asynchronous')
+    $arrivals = [Collections.Generic.Queue[long]]::new()
+    foreach ($arrival in @(100, 0, 101, 0, 102, 102, 102, 102)) { $arrivals.Enqueue($arrival) }
+    function Get-DeviceArrival($Journal) {
+        if ($arrivals.Count -gt 0) { return $arrivals.Dequeue() }
+        return 102
+    }
+    try {
+        $pending = $server.WaitForConnectionAsync()
+        $client.Connect(2000)
+        Assert ($pending.Wait(2000)) 'persistent-session pipe connection'
+        $writer = [ReimsUsbPipeFixture]::SendAfter($client, [byte][char]'R', 1800)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Assert ((Wait-Signal $server $owner 'R' 'fixture-only' 100 -ActiveTimeoutSeconds -1 -Persistent) -ceq 'R') 'managed session did not accept release'
+        Assert ($clock.Elapsed.TotalMilliseconds -ge 1400) 'managed session ended on a USB unplug/re-enumeration'
+        Assert ($writer.Join(2000)) 'persistent-session release signal did not finish'
+    } finally { $client.Dispose(); $server.Dispose(); $owner.Dispose() }
+}
+Test-PersistentManagedSession
 
 # An unanswered active wait returns even while a device might remain present.
 $owner = [Diagnostics.Process]::GetCurrentProcess()
