@@ -101,6 +101,15 @@ public:
         // Clear that throttle when the device disappears so a later replug gets a fresh retry budget.
         for (auto it = failures_.begin(); it != failures_.end();)
             it = present.count(it->first) ? std::next(it) : failures_.erase(it);
+        if (!driver_failed_instance_.empty()) {
+            const bool failed_device_present = std::any_of(devices.begin(), devices.end(), [&](const UsbAppleDevice& d) {
+                return d.instance_id == driver_failed_instance_;
+            });
+            if (!failed_device_present) {
+                driver_failed_instance_.clear();
+                driver_last_error_.clear();
+            }
+        }
         update_driver_heartbeat();
         for (const auto& d : devices) {
             const std::string k = key(d, devices);
@@ -240,6 +249,10 @@ private:
     }
 
     bool ensure_driver_session(const UsbAppleDevice& d, std::string& error) {
+        if (d.instance_id == driver_failed_instance_) {
+            error = driver_last_error_.empty() ? "The Windows USB driver session failed; unplug and reconnect the iPhone before retrying." : driver_last_error_;
+            return false;
+        }
         if (d.instance_id.empty()) {
             error = "Windows could not read the iPhone's exact USB instance ID. The native Reims libusb backend is required.";
             return false;
@@ -264,13 +277,24 @@ private:
                     : "usb-driver-session-pending: approve the Windows prompt and unplug/reconnect the iPhone when requested.";
                 return false;
             }
+            const std::string final_phase = read_json_string(driver_state_file_, "phase");
+            if (final_phase == "error") {
+                driver_failed_instance_ = driver_instance_id_;
+                driver_last_error_ = read_json_string(driver_state_file_, "message");
+                if (driver_last_error_.empty()) driver_last_error_ = "The elevated Windows USB driver session failed; unplug and reconnect the iPhone before retrying.";
+            }
             CloseHandle(driver_process_);
             driver_process_ = nullptr;
+            const bool failed = !driver_failed_instance_.empty();
             driver_instance_id_.clear();
             driver_stop_requested_ = false;
             driver_state_file_.clear();
             driver_stop_file_.clear();
             driver_heartbeat_.clear();
+            if (failed) {
+                error = driver_last_error_;
+                return false;
+            }
         }
         if (pid_.empty()) {
             error = "Device unavailable. Refresh the list and start macOS.";
@@ -360,6 +384,8 @@ private:
     std::string driver_stop_file_;
     std::string driver_heartbeat_;
     bool driver_stop_requested_ = false;
+    std::string driver_failed_instance_;
+    std::string driver_last_error_;
 };
 
 }  // namespace wsm::runtime
