@@ -106,3 +106,29 @@ jobs:
             build/iphone-usb-backend/windows_reset_status.exe
           if-no-files-found: error
           retention-days: 14
+
+  qemu-usb-instance-id:
+    name: Apply exact Windows USB identity patch to pinned QEMU
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out WSM
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out pinned Reims QEMU
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: steelbrain/qemu-reims-vgpu
+          ref: c143c2f437a0c6388bc90091aab8518624ec1b9f
+          path: vendor/qemu
+          persist-credentials: false
+      - name: Apply exact PnP-instance selector
+        run: python scripts/patch-qemu-iphone-usb.py vendor/qemu
+      - name: Check patch whitespace and expected property
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C vendor/qemu diff --check
+          grep -q 'DEFINE_PROP_STRING("host-instance-id"' vendor/qemu/hw/usb/host-libusb.c
+          grep -q 'reims_libusb_get_windows_instance_id' vendor/qemu/hw/usb/host-instance-id.h
