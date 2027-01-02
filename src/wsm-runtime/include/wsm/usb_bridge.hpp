@@ -44,7 +44,8 @@ public:
             if (!first) out << ',';
             first = false;
             out << "{\"bus\":" << d.bus << ",\"address\":" << d.address << ",\"product\":" << d.product
-                << ",\"vendor\":" << d.vendor << ",\"kind\":\"" << (d.bluetooth ? "bluetooth" : "apple") << "\""
+                << ",\"vendor\":" << d.vendor << ",\"port\":\"" << d.port << "\""
+                << ",\"kind\":\"" << (d.bluetooth ? "bluetooth" : "apple") << "\""
                 << ",\"auto\":" << (is_ios_device(d) ? "true" : "false")
                 << ",\"attached\":" << (attached_.count(key(d, devices)) ? "true" : "false") << '}';
         }
@@ -119,6 +120,7 @@ private:
         return same == 1;
     }
     static std::string key(const UsbAppleDevice& d, const std::vector<UsbAppleDevice>& all) {
+        if (!d.port.empty()) return "port:" + d.port;
         std::string k = std::to_string(d.vendor) + ":" + std::to_string(d.product);
         if (!unique(d, all)) k += "@" + std::to_string(d.bus) + "-" + std::to_string(d.address);
         return k;
@@ -129,7 +131,15 @@ private:
                                 std::to_string(d.bus) + "_" + std::to_string(d.address);
         std::string args = "\"driver\":\"usb-host\",\"bus\":\"xhci.0\",\"id\":\"" + qid + "\",\"vendorid\":" +
                            std::to_string(d.vendor) + ",\"productid\":" + std::to_string(d.product);
-        if (!unique(d, all)) args += ",\"hostbus\":" + std::to_string(d.bus) + ",\"hostaddr\":" + std::to_string(d.address);
+        if (!d.port.empty()) {
+            const auto dash = d.port.find('-');
+            if (dash != std::string::npos) {
+                args += ",\"hostbus\":" + d.port.substr(0, dash) + ",\"hostport\":\"" + d.port.substr(dash + 1) + "\"";
+            }
+        } else if (!unique(d, all)) {
+            args += ",\"hostbus\":" + std::to_string(d.bus) + ",\"hostaddr\":" + std::to_string(d.address);
+        }
+        if (is_ios_device(d)) args += ",\"guest-reset\":false,\"reset-on-close\":false";
         std::string result;
         wsm::core::QmpUnixClient qmp(qmp_path());
         const bool ok = qmp.execute("{\"execute\":\"device_add\",\"arguments\":{" + args + "}}", result, 10000) &&
