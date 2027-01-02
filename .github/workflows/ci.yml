@@ -46,3 +46,59 @@ jobs:
           }
       # These checks do not boot macOS, emulate hardware or validate real app/device behavior.
       # Relevant changes still require manual WSM testing before maintainer approval.
+
+  iphone-usb-backend:
+    name: Windows iPhone USB backend build and CPU fixtures
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Check out WSM
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out pinned Reims libusb
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tqmane/reims-libusb
+          ref: 2d3ddf9a9f8b905c8944ea2a4a0bf76d98feb9d4
+          path: vendor/reims-libusb
+          persist-credentials: false
+      - name: Initialize MSVC x64 build environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build patched libusb and run no-device fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'
+          $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory |
+            Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
+          if (-not (Test-Path (Join-Path $compiler 'cl.exe'))) { throw "MSVC compiler not found: $compiler" }
+          if (-not (Test-Path (Join-Path $env:VCToolsInstallDir 'include/assert.h'))) { throw "MSVC headers not found: $env:VCToolsInstallDir" }
+          $testScript = Join-Path $env:GITHUB_WORKSPACE 'vendor/reims-libusb/tests/windows_instance_id.ps1'
+          $scriptText = Get-Content -LiteralPath $testScript -Raw
+          $scriptText = $scriptText.Replace(
+            '$vc = [IO.Path]::GetFullPath((Join-Path $CompilerDirectory ''../../..''))',
+            '$vc = [IO.Path]::GetFullPath($env:VCToolsInstallDir)'
+          )
+          Set-Content -LiteralPath $testScript -Value $scriptText -Encoding utf8NoBOM -NoNewline
+          $output = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-backend'
+          & $testScript -Output $output -CompilerDirectory $compiler -SdkDirectory $sdkRoot -SdkVersion $sdkVersion
+          if ($LASTEXITCODE -ne 0) { throw "Native USB fixtures failed: $LASTEXITCODE" }
+          $dll = Join-Path $output 'libusb-1.0.dll'
+          if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw 'Patched libusb DLL was not produced.' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath $dll | Format-List
+      - name: Upload patched libusb build
+        uses: actions/upload-artifact@v7
+        with:
+          name: wsm-iphone-usb-libusb-win-x64
+          path: |
+            build/iphone-usb-backend/libusb-1.0.dll
+            build/iphone-usb-backend/libusb-1.0.lib
+            build/iphone-usb-backend/windows_instance_id.exe
+            build/iphone-usb-backend/windows_libusbk_loader.exe
+            build/iphone-usb-backend/windows_reset_status.exe
+          if-no-files-found: error
+          retention-days: 14
