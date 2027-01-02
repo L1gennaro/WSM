@@ -132,3 +132,23 @@ jobs:
           git -C vendor/qemu diff --check
           grep -q 'DEFINE_PROP_STRING("host-instance-id"' vendor/qemu/hw/usb/host-libusb.c
           grep -q 'reims_libusb_get_windows_instance_id' vendor/qemu/hw/usb/host-instance-id.h
+
+  windows-usb-driver-session:
+    name: Windows reversible USB driver-session fixtures
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Parse and test reversible driver transaction
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -NonInteractive -File scripts/windows-usb/tests/driver-session.tests.ps1
+      - name: Check Python driver supervisor syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m py_compile scripts/windows-usb/driver_pipe.py
