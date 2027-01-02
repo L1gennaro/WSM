@@ -132,6 +132,10 @@ jobs:
           git -C vendor/qemu diff --check
           grep -q 'DEFINE_PROP_STRING("host-instance-id"' vendor/qemu/hw/usb/host-libusb.c
           grep -q 'reims_libusb_get_windows_instance_id' vendor/qemu/hw/usb/host-instance-id.h
+          if grep -q 'LIBUSB_OPTION_USE_USBDK' vendor/qemu/hw/usb/host-libusb.c; then
+            echo 'QEMU must use the native Windows backend for exact PnP identity.' >&2
+            exit 1
+          fi
 
   windows-usb-driver-session:
     name: Windows reversible USB driver-session fixtures
