@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace wsm::runtime {
 // Apple devices (iPhone, iPad) and USB Bluetooth adapters (device class 0xE0). An adapter given
