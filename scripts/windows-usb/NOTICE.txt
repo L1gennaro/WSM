@@ -1,0 +1,20 @@
+Windows USB driver-session helper
+===================================
+
+The files in this directory:
+- driver-session.ps1
+- driver_pipe.py
+- tests/driver-session.tests.ps1
+
+are derived from yxc0915/reims-vgpu-prs at commit
+558d2647ea4c70de7585dd7313f0c06bd7e3dc3b. The upstream project offers the
+code under GPL-2.0-or-later OR LGPL-3.0-or-later. These files are distributed
+under LGPL-3.0-or-later; see LICENSES/third-party/LGPL-3.0.txt.
+
+driver-session.ps1 also retains its attribution to MonchiLin/reims-vgpu at
+5e69f1ba9d0f0267a670a1fb836b794184ec36bf.
+
+The helper performs a temporary, device-specific libusb0 upper-filter
+transaction. It preserves the existing USB composite driver, verifies the
+signed libusb-win32 driver image by SHA-256 and Authenticode, records recovery
+state, and restores the original filter after the session is released.

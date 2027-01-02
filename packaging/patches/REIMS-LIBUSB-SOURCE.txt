@@ -1,0 +1,19 @@
+Pinned Windows USB backend source for WSM issue #326
+=====================================================
+
+Repository: https://github.com/tqmane/reims-libusb
+Commit: 2d3ddf9a9f8b905c8944ea2a4a0bf76d98feb9d4
+
+This is a Windows-specific libusb fork used as a build dependency for the
+next iPhone passthrough integration stage. It adds a Windows PnP instance-ID
+query, supports the libusb-win32/libusb0 path needed for non-default USB
+configuration changes, and includes CPU-only tests for identity lookup,
+loader behavior and reset status handling.
+
+The workflow builds the x64 DLL and runs the fork's no-device fixtures. It
+does NOT yet build QEMU against this DLL, install or bind a Windows USB
+driver, start macOS, or prove Finder/Xcode connectivity. Those are separate
+integration and physical-device acceptance stages.
+
+Do not replace the currently installed libusb DLL or change any device driver
+until the QEMU integration and the reversible driver handoff are complete.

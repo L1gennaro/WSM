@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: wsm-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: wsm-ci-\${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   windows:
@@ -38,6 +38,30 @@ jobs:
         run: cmake --build build/ci --config Release --parallel
       - name: Run headless tests
         run: ctest --test-dir build/ci -C Release --output-on-failure -R "^(wsm_app_sync_tests|wsm_child_process_tests|wsm_qmp_input_tests|wsm_qmp_inheritance_tests|wsm_runtime_storage_tests|wsm_macos27_tests|wsm_graphics_fallback_tests|wsm_webdav_tests|wsm_monitor_tests|wsm_i18n_tests|wsm_host_timezone_tests|wsm_service_port_tests|wsm_event_log_tests|wsm_window_reporter_pipe_tests|wsm_unicode_path_tests)$"
+      - name: Stage WSM executables for iPhone USB integration testing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $destination = Join-Path $env:GITHUB_WORKSPACE 'build/wsm-iphone-usb-test-app'
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          foreach ($name in @('wsm.exe','wsmd.exe','WsmManager.exe','wsmlaunch.exe')) {
+            $matches = @(Get-ChildItem -LiteralPath 'build/ci' -Filter $name -File -Recurse)
+            if ($matches.Count -eq 0) { throw "The WSM build did not produce $name." }
+            Copy-Item -LiteralPath $matches[0].FullName -Destination $destination -Force
+          }
+          @(
+            "commit=$env:GITHUB_SHA"
+            "configuration=Release"
+            "runtime=Windows x64"
+          ) | Set-Content -LiteralPath (Join-Path $destination 'BUILD-INFO.txt') -Encoding utf8
+          Get-ChildItem -LiteralPath $destination | Select-Object Name,Length
+      - name: Upload WSM iPhone USB test application
+        uses: actions/upload-artifact@v7
+        with:
+          name: wsm-iphone-usb-test-app-win-x64
+          path: build/wsm-iphone-usb-test-app/**
+          if-no-files-found: error
+          retention-days: 14
       - name: Check required project notices
         shell: pwsh
         run: |
@@ -46,3 +70,147 @@ jobs:
           }
       # These checks do not boot macOS, emulate hardware or validate real app/device behavior.
       # Relevant changes still require manual WSM testing before maintainer approval.
+
+  iphone-usb-backend:
+    name: Windows iPhone USB backend build and CPU fixtures
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Check out WSM
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out pinned Reims libusb
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tqmane/reims-libusb
+          ref: 2d3ddf9a9f8b905c8944ea2a4a0bf76d98feb9d4
+          path: vendor/reims-libusb
+          persist-credentials: false
+      - name: Initialize MSVC x64 build environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build patched libusb and run no-device fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          if (-not (Test-Path (Join-Path $compiler 'cl.exe'))) { throw "MSVC compiler not found: $compiler" }
+          $programFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+          $sdkRoot = Join-Path $programFilesX86 'Windows Kits/10'
+          $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') |
+            Where-Object { $_.Name.StartsWith('10.') } |
+            Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
+          if (-not $sdkVersion) { throw 'Windows SDK headers were not found.' }
+          $ucrt = Join-Path $sdkRoot "Include/$sdkVersion/ucrt/assert.h"
+          if (-not (Test-Path -LiteralPath $ucrt)) { throw "UCRT assert.h not found: $ucrt" }
+          $testScript = Join-Path $env:GITHUB_WORKSPACE 'vendor/reims-libusb/tests/windows_instance_id.ps1'
+          $scriptText = Get-Content -LiteralPath $testScript -Raw
+          $old = '$vc = [IO.Path]::GetFullPath((Join-Path $CompilerDirectory ''../../..''))'
+          $new = '$vc = [IO.Path]::GetFullPath($env:VCToolsInstallDir)'
+          $patched = $scriptText.Replace($old, $new)
+          if ($patched -eq $scriptText) { throw 'Could not apply the MSVC toolchain-root correction to the libusb fixture script.' }
+          Set-Content -LiteralPath $testScript -Value $patched -Encoding utf8NoBOM -NoNewline
+          $output = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-backend'
+          & $testScript -Output $output -CompilerDirectory $compiler -SdkDirectory $sdkRoot -SdkVersion $sdkVersion
+          if ($LASTEXITCODE -ne 0) { throw "Native USB fixtures failed: $LASTEXITCODE" }
+          $dll = Join-Path $output 'libusb-1.0.dll'
+          if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw 'Patched libusb DLL was not produced.' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath $dll | Format-List
+      - name: Upload patched libusb build
+        uses: actions/upload-artifact@v7
+        with:
+          name: wsm-iphone-usb-libusb-win-x64
+          path: |
+            build/iphone-usb-backend/libusb-1.0.dll
+            build/iphone-usb-backend/libusb-1.0.lib
+            build/iphone-usb-backend/windows_instance_id.exe
+            build/iphone-usb-backend/windows_libusbk_loader.exe
+            build/iphone-usb-backend/windows_reset_status.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  qemu-usb-instance-id:
+    name: Apply exact Windows USB identity patch to pinned QEMU
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out WSM
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out pinned Reims QEMU
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: steelbrain/qemu-reims-vgpu
+          ref: c143c2f437a0c6388bc90091aab8518624ec1b9f
+          path: vendor/qemu
+          persist-credentials: false
+      - name: Apply exact PnP-instance selector
+        run: python scripts/patch-qemu-iphone-usb.py vendor/qemu
+      - name: Check patch whitespace and expected property
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C vendor/qemu diff --check
+          grep -q 'DEFINE_PROP_STRING("host-instance-id"' vendor/qemu/hw/usb/host-libusb.c
+          grep -q 'reims_libusb_get_windows_instance_id' vendor/qemu/hw/usb/host-instance-id.h
+          if grep -q 'LIBUSB_OPTION_USE_USBDK' vendor/qemu/hw/usb/host-libusb.c; then
+            echo 'QEMU must use the native Windows backend for exact PnP identity.' >&2
+            exit 1
+          fi
+
+  windows-usb-driver-session:
+    name: Windows reversible USB driver-session fixtures
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Parse and test reversible driver transaction
+        shell: pwsh
+        env:
+          WSM_USB_FIXTURES_ALLOW_ADMIN: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -NonInteractive -File scripts/windows-usb/tests/driver-session.tests.ps1
+      - name: Check Python driver supervisor syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m py_compile scripts/windows-usb/driver_pipe.py scripts/windows-usb/wsm-usb-driver-session.py
+
+  iphone-usb-driver-package:
+    name: Verify and stage signed Windows iPhone USB driver files
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download, verify and stage signed driver files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $driverDir = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-driver/amd64'
+          $qemuBin = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-driver/qemu-bin'
+          & (Join-Path $env:GITHUB_WORKSPACE 'scripts/windows-usb/prepare-driver-package.ps1') -DriverDirectory $driverDir -QemuBin $qemuBin
+          if (!(Test-Path -LiteralPath (Join-Path $driverDir 'libusb0.sys'))) { throw 'libusb0.sys was not staged.' }
+          if (!(Test-Path -LiteralPath (Join-Path $qemuBin 'libusbK.dll'))) { throw 'libusbK.dll was not staged.' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $driverDir 'libusb0.sys') | Format-List
+          Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $qemuBin 'libusbK.dll') | Format-List
+      - name: Upload verified driver package
+        uses: actions/upload-artifact@v7
+        with:
+          name: wsm-iphone-usb-driver-win-x64
+          path: |
+            build/iphone-usb-driver/amd64/libusb0.sys
+            build/iphone-usb-driver/licenses/*
+            build/iphone-usb-driver/driver-manifest.json
+            build/iphone-usb-driver/qemu-bin/libusbK.dll
+          if-no-files-found: error
+          retention-days: 14
