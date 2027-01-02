@@ -73,7 +73,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $compiler = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
           if (-not (Test-Path (Join-Path $compiler 'cl.exe'))) { throw "MSVC compiler not found: $compiler" }
-          $sdkRoot = Join-Path \${env:ProgramFiles(x86)} 'Windows Kits/10'
+          $programFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+          $sdkRoot = Join-Path $programFilesX86 'Windows Kits/10'
           $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') |
             Where-Object { $_.Name.StartsWith('10.') } |
             Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
