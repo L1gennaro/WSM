@@ -4,7 +4,7 @@
 # Run in an unelevated PowerShell 7. All device and service operations use in-memory fixtures.
 $ErrorActionPreference = 'Stop'
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
-if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run these fixtures unelevated.' }
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and $env:WSM_USB_FIXTURES_ALLOW_ADMIN -ne '1') { throw 'Run these fixtures unelevated, or set WSM_USB_FIXTURES_ALLOW_ADMIN=1 for the isolated CI fixtures.' }
 $source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../driver-session.ps1')).Path
 $tokens = $null
 $errors = $null
