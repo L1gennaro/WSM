@@ -45,12 +45,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $compiler = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
           if (-not (Test-Path (Join-Path $compiler 'cl.exe'))) { throw "MSVC compiler not found: $compiler" }
-          $ucrt = Join-Path $sdkRoot "Include/$sdkVersion/ucrt/assert.h"
-          if (-not (Test-Path -LiteralPath $ucrt)) { throw "UCRT assert.h not found: $ucrt" }
           $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'
           $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory |
             Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
           if (-not $sdkVersion) { throw 'Windows SDK headers were not found.' }
+          $ucrt = Join-Path $sdkRoot "Include/$sdkVersion/ucrt/assert.h"
+          if (-not (Test-Path -LiteralPath $ucrt)) { throw "UCRT assert.h not found: $ucrt" }
           $output = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-backend'
           & (Join-Path $env:GITHUB_WORKSPACE 'vendor/reims-libusb/tests/windows_instance_id.ps1') `
             -Output $output -CompilerDirectory $compiler -SdkDirectory $sdkRoot -SdkVersion $sdkVersion
