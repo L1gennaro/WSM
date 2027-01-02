@@ -45,6 +45,8 @@ apply_patch "$QEMU" "$PATCH/qemu-whpx-wsm.patch"
 apply_patch "$QEMU" "$PATCH/qemu-vnc-and-display-latency.patch"
 apply_patch "$QEMU" "$PATCH/qemu-usb-kbd-1ms.patch"
 
-python3 "$ROOT/scripts/patch-qemu-iphone-usb.py" "$QEMU"
+PYTHON="$(command -v python3 || command -v python || true)"
+[[ -n "$PYTHON" ]] || { echo "Python interpreter not found in MSYS2 PATH" >&2; exit 5; }
+"$PYTHON" "$ROOT/scripts/patch-qemu-iphone-usb.py" "$QEMU"
 git -C "$QEMU" diff --check
 echo "WSM reims-vgpu and QEMU source preparation complete."
