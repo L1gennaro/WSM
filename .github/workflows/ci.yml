@@ -74,7 +74,7 @@ jobs:
           $compiler = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
           if (-not (Test-Path (Join-Path $compiler 'cl.exe'))) { throw "MSVC compiler not found: $compiler" }
           $sdkRoot = Join-Path \${env:ProgramFiles(x86)} 'Windows Kits/10'
-          $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory |
+          $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') |
             Where-Object { $_.Name.StartsWith('10.') } |
             Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
           if (-not $sdkVersion) { throw 'Windows SDK headers were not found.' }
