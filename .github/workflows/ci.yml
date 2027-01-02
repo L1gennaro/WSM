@@ -154,3 +154,35 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           python -m py_compile scripts/windows-usb/driver_pipe.py scripts/windows-usb/wsm-usb-driver-session.py
+
+  iphone-usb-driver-package:
+    name: Verify and stage signed Windows iPhone USB driver files
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download, verify and stage signed driver files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $driverDir = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-driver/amd64'
+          $qemuBin = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-driver/qemu-bin'
+          & (Join-Path $env:GITHUB_WORKSPACE 'scripts/windows-usb/prepare-driver-package.ps1') -DriverDirectory $driverDir -QemuBin $qemuBin
+          if (!(Test-Path -LiteralPath (Join-Path $driverDir 'libusb0.sys'))) { throw 'libusb0.sys was not staged.' }
+          if (!(Test-Path -LiteralPath (Join-Path $qemuBin 'libusbK.dll'))) { throw 'libusbK.dll was not staged.' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $driverDir 'libusb0.sys') | Format-List
+          Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $qemuBin 'libusbK.dll') | Format-List
+      - name: Upload verified driver package
+        uses: actions/upload-artifact@v7
+        with:
+          name: wsm-iphone-usb-driver-win-x64
+          path: |
+            build/iphone-usb-driver/amd64/libusb0.sys
+            build/iphone-usb-driver/licenses/*
+            build/iphone-usb-driver/driver-manifest.json
+            build/iphone-usb-driver/qemu-bin/libusbK.dll
+          if-no-files-found: error
+          retention-days: 14
