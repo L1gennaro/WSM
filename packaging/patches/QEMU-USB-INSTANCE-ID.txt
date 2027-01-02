@@ -1,0 +1,23 @@
+QEMU Windows iPhone USB identity patch
+======================================
+
+QEMU source pin:
+- Repository: https://github.com/steelbrain/qemu-reims-vgpu
+- Commit: c143c2f437a0c6388bc90091aab8518624ec1b9f
+
+Patch application:
+- Run `python scripts/patch-qemu-iphone-usb.py <qemu-source-root>`.
+- The patch adds the Windows-only `usb-host,host-instance-id` property.
+- QEMU resolves `reims_libusb_get_windows_instance_id` from the loaded
+  libusb DLL and compares the exact PnP instance ID before opening a device.
+- Invalid IDs, missing extension exports and mismatched devices fail closed.
+- The auto-scan path uses the same exact-identity check, so a different
+  device with the same VID/PID is not accidentally passed through.
+
+The CI job checks that the patch applies cleanly to the pinned QEMU source
+and that the property/header are present. This is a source-patch check, not
+yet a QEMU Windows compile or a physical iPhone test.
+
+Runtime integration still needs the matching Reims libusb DLL to be copied
+beside QEMU, and the reversible signed libusb-win32 driver handoff to be
+implemented and tested.
