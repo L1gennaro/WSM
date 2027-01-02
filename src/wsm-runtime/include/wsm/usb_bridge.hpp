@@ -128,16 +128,22 @@ private:
     static std::string json_escape(const std::string& value) {
         std::string out;
         for (unsigned char ch : value) {
-            if (ch == '\\' || ch == '"') { out.push_back('\\'); out.push_back(static_cast<char>(ch)); }
-            else if (ch < 0x20) {
+            if (ch == 0x5c || ch == 0x22) {
+                out.push_back(static_cast<char>(0x5c));
+                out.push_back(static_cast<char>(ch));
+            } else if (ch < 0x20) {
                 const char* hex = "0123456789abcdef";
-                out += "\\u00";
+                out.push_back(static_cast<char>(0x5c));
+                out += "u00";
                 out.push_back(hex[ch >> 4]);
                 out.push_back(hex[ch & 15]);
-            } else out.push_back(static_cast<char>(ch));
+            } else {
+                out.push_back(static_cast<char>(ch));
+            }
         }
         return out;
     }
+
     bool attach_locked(const UsbAppleDevice& d, const std::vector<UsbAppleDevice>& all, std::string& error) {
         const std::string k = key(d, all);
         const std::string qid = "wsmusb_" + std::to_string(d.vendor) + "_" + std::to_string(d.product) + "_" +
