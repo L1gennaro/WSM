@@ -144,6 +144,8 @@ jobs:
           persist-credentials: false
       - name: Parse and test reversible driver transaction
         shell: pwsh
+        env:
+          WSM_USB_FIXTURES_ALLOW_ADMIN: '1'
         run: |
           $ErrorActionPreference = 'Stop'
           pwsh -NoProfile -NonInteractive -File scripts/windows-usb/tests/driver-session.tests.ps1
