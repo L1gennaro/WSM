@@ -196,7 +196,7 @@ function Read-DeviceSelection($Pipe, $Owner, [int]$TimeoutSeconds = 45) {
     Refuse 'The USB device selection is too long.'
 }
 
-function Wait-Signal($Pipe, $Owner, [char]$Expected, [string]$DeviceId = '', [long]$Arrival = 0, [int]$ActiveTimeoutSeconds = $script:activeTimeoutSeconds) {
+function Wait-Signal($Pipe, $Owner, [char]$Expected, [string]$DeviceId = '', [long]$Arrival = 0, [int]$ActiveTimeoutSeconds = $script:activeTimeoutSeconds, [switch]$Persistent) {
     $buffer = [byte[]]::new(1)
     $read = $Pipe.ReadAsync($buffer, 0, 1)
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -208,15 +208,15 @@ function Wait-Signal($Pipe, $Owner, [char]$Expected, [string]$DeviceId = '', [lo
             if ($ActiveTimeoutSeconds -ge 0 -and $clock.Elapsed.TotalSeconds -ge $ActiveTimeoutSeconds) { return 'R' }
             # Apple's requested mode switch re-enumerates once. Monitor subsequent arrivals,
             # including a rapid unplug/replug between two polls.
-            $now = [ReimsUsb]::Arrival($DeviceId)
+            $now = Get-DeviceArrival @{ Id = $DeviceId }
             if ($now -ne 0) {
                 if ($arrival -ne $now) {
-                    if ($switched -or $clock.Elapsed.TotalSeconds -gt 20) { return 'R' }
+                    if (($switched -or $clock.Elapsed.TotalSeconds -gt 20) -and -not $Persistent) { return 'R' }
                     $switched = $true
                     $arrival = $now
                 }
                 $lastPresent = $clock.Elapsed
-            } elseif (($clock.Elapsed - $lastPresent).TotalSeconds -ge 5) { return 'R' }
+            } elseif (($clock.Elapsed - $lastPresent).TotalSeconds -ge 5 -and -not $Persistent) { return 'R' }
         } elseif ($clock.Elapsed.TotalSeconds -ge 60) { Refuse 'The USB helper timed out during preparation.' }
     }
     if ($read.Result -eq 0 -or $Owner.HasExited -or $buffer[0] -eq [byte][char]'R') { return 'R' }
@@ -758,7 +758,7 @@ function Invoke-DriverSession {
                         # Managed sessions end on release, process exit or device loss.
                         $activeTimeout = if ($ManagedSession) { -1 } else { $script:activeTimeoutSeconds }
                         Send-Status $pipe 'switch' @{ timeout_seconds = $activeTimeout }
-                        $null = Wait-Signal $pipe $owner 'R' $journal.Id $arrival -ActiveTimeoutSeconds $activeTimeout
+                        $null = Wait-Signal $pipe $owner 'R' $journal.Id $arrival -ActiveTimeoutSeconds $activeTimeout -Persistent:$ManagedSession
                     }
                 }
             }
