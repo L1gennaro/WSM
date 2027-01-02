@@ -79,6 +79,11 @@ jobs:
           & (Join-Path $env:GITHUB_WORKSPACE 'scripts/build-reims-vgpu.ps1')
           if ($LASTEXITCODE -ne 0) { throw "Reims/QEMU build failed: $LASTEXITCODE" }
 
+      - name: Initialize MSVC x64 build environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Build the patched native Windows libusb backend
         shell: pwsh
         run: |
