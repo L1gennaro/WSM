@@ -34,7 +34,7 @@ try {
 
     foreach ($license in @(
         @{ Name='COPYING_GPL.txt'; Hash='8CEB4B9EE5ADEDDE47B31E975C1D90C73AD27B6B165A1DCD80C7C545EB65B903' },
-        @{ Name='COPYING_LGPL.txt'; Hash='DA7EABBB7AFDF7D3AE5E9F223AA5BDC1EECE45AC569DC21B3B037520B4464768' }
+        @{ Name='COPYING_LGPL.txt'; Hash='DA7EABB7BAFDF7D3AE5E9F223AA5BDC1EECE45AC569DC21B3B037520B4464768' }
     )) {
         $licenseSource = Join-Path $driverRoot $license.Name
         Assert-Hash $licenseSource $license.Hash $license.Name
