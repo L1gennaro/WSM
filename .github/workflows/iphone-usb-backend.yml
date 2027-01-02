@@ -45,7 +45,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $compiler = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
           if (-not (Test-Path (Join-Path $compiler 'cl.exe'))) { throw "MSVC compiler not found: $compiler" }
-          if (-not (Test-Path (Join-Path $env:VCToolsInstallDir 'include/assert.h'))) { throw "MSVC headers not found: $env:VCToolsInstallDir" }
+          $ucrt = Join-Path $sdkRoot "Include/$sdkVersion/ucrt/assert.h"
+          if (-not (Test-Path -LiteralPath $ucrt)) { throw "UCRT assert.h not found: $ucrt" }
           $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'
           $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory |
             Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
