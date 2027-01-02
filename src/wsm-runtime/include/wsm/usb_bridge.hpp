@@ -119,6 +119,8 @@ private:
         return same == 1;
     }
     static std::string key(const UsbAppleDevice& d, const std::vector<UsbAppleDevice>& all) {
+        if (d.vendor == 0x05ac && !d.instance_id.empty())
+            return std::to_string(d.vendor) + ":" + std::to_string(d.product) + "@" + d.instance_id;
         std::string k = std::to_string(d.vendor) + ":" + std::to_string(d.product);
         if (!unique(d, all)) k += "@" + std::to_string(d.bus) + "-" + std::to_string(d.address);
         return k;
@@ -126,27 +128,38 @@ private:
     static std::string json_escape(const std::string& value) {
         std::string out;
         for (unsigned char ch : value) {
-            if (ch == '\\\\' || ch == '\"') { out.push_back('\\\\'); out.push_back(static_cast<char>(ch)); }
-            else if (ch < 0x20) { const char* hex = \"0123456789abcdef\"; out += \"\\\\u00\"; out.push_back(hex[ch >> 4]); out.push_back(hex[ch & 15]); }
-            else out.push_back(static_cast<char>(ch));
+            if (ch == '\\' || ch == '"') { out.push_back('\\'); out.push_back(static_cast<char>(ch)); }
+            else if (ch < 0x20) {
+                const char* hex = "0123456789abcdef";
+                out += "\\u00";
+                out.push_back(hex[ch >> 4]);
+                out.push_back(hex[ch & 15]);
+            } else out.push_back(static_cast<char>(ch));
         }
         return out;
     }
-
     bool attach_locked(const UsbAppleDevice& d, const std::vector<UsbAppleDevice>& all, std::string& error) {
         const std::string k = key(d, all);
         const std::string qid = "wsmusb_" + std::to_string(d.vendor) + "_" + std::to_string(d.product) + "_" +
                                 std::to_string(d.bus) + "_" + std::to_string(d.address);
         std::string args = "\"driver\":\"usb-host\",\"bus\":\"xhci.0\",\"id\":\"" + qid + "\",\"vendorid\":" +
                            std::to_string(d.vendor) + ",\"productid\":" + std::to_string(d.product);
-        if (!unique(d, all)) args += ",\"hostbus\":" + std::to_string(d.bus) + ",\"hostaddr\":" + std::to_string(d.address);
+        if (is_ios_device(d)) {
+            if (d.instance_id.empty()) {
+                error = "Windows could not read the iPhone's exact USB instance ID. The native Reims libusb backend is required; UsbDk enumeration cannot supply it.";
+                return false;
+            }
+            args += ",\"host-instance-id\":\"" + json_escape(d.instance_id) + "\"";
+        } else if (!unique(d, all)) {
+            args += ",\"hostbus\":" + std::to_string(d.bus) + ",\"hostaddr\":" + std::to_string(d.address);
+        }
         std::string result;
         wsm::core::QmpUnixClient qmp(qmp_path());
         const bool ok = qmp.execute("{\"execute\":\"device_add\",\"arguments\":{" + args + "}}", result, 10000) &&
                         result.find("\"return\"") != std::string::npos;
         if (!ok) {
             error = "Could not connect the device. Windows may be using it (close iTunes, Apple Devices or 3uTools "
-                    "on Windows), or UsbDk isn't installed.";
+                    "on Windows), or the signed Reims USB driver session is not active.";
             return false;
         }
         attached_[k] = qid;
