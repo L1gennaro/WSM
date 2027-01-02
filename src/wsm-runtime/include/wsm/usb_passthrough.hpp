@@ -8,7 +8,7 @@ namespace wsm::runtime {
 // Apple devices (iPhone, iPad) and USB Bluetooth adapters (device class 0xE0). An adapter given
 // to macOS is unavailable to Windows meanwhile; macOS drives only Apple-compatible (Broadcom)
 // Bluetooth chips by itself.
-struct UsbAppleDevice { unsigned bus, address, product, vendor = 0x05ac; bool bluetooth = false; };
+struct UsbAppleDevice { unsigned bus, address, product, vendor = 0x05ac; bool bluetooth = false; std::string port; };
 
 // Enumerate Apple's devices using the same libusb shipped with QEMU. Listing does not open or
 // rebind a device. Attaching still requires a suitable Windows driver and an explicit user action.
@@ -22,6 +22,7 @@ inline bool enumerate_apple_usb(const std::string& root, std::vector<UsbAppleDev
     using Init = int (*)(void**); using Exit = void (*)(void*);
     using List = intptr_t (*)(void*, void***); using Free = void (*)(void**, int);
     using Desc = int (*)(void*, Descriptor*); using Number = uint8_t (*)(void*);
+    using PortNumbers = int (*)(void*, uint8_t*, int);
     auto init = reinterpret_cast<Init>(GetProcAddress(lib, "libusb_init"));
     auto exit = reinterpret_cast<Exit>(GetProcAddress(lib, "libusb_exit"));
     auto list = reinterpret_cast<List>(GetProcAddress(lib, "libusb_get_device_list"));
@@ -29,6 +30,8 @@ inline bool enumerate_apple_usb(const std::string& root, std::vector<UsbAppleDev
     auto desc = reinterpret_cast<Desc>(GetProcAddress(lib, "libusb_get_device_descriptor"));
     auto bus = reinterpret_cast<Number>(GetProcAddress(lib, "libusb_get_bus_number"));
     auto address = reinterpret_cast<Number>(GetProcAddress(lib, "libusb_get_device_address"));
+    // Physical USB port path: stable when iOS re-enumerates at a new bus address.
+    auto port_numbers = reinterpret_cast<PortNumbers>(GetProcAddress(lib, "libusb_get_port_numbers"));
     // QEMU's usb-host turns on libusb's UsbDk backend on Windows (LIBUSB_OPTION_USE_USBDK = 1)
     // when UsbDk is installed. UsbDk numbers buses and addresses differently from the default
     // WinUSB backend (a Bluetooth adapter: bus 1 addr 7 here, bus 2 addr 15 for QEMU), so the
@@ -47,8 +50,21 @@ inline bool enumerate_apple_usb(const std::string& root, std::vector<UsbAppleDev
             if (desc(devices[i], &d) != 0 || d.cls == 9) continue;          // never hubs
             const bool apple = d.vendor == 0x05ac;
             const bool bluetooth = d.cls == 0xE0 && d.sub == 0x01 && d.protocol == 0x01;
-            if (apple || bluetooth)
-                result.push_back({bus(devices[i]), address(devices[i]), d.product, d.vendor, bluetooth && !apple});
+            if (apple || bluetooth) {
+                std::string port;
+                if (port_numbers) {
+                    uint8_t chain[7]{};
+                    const int n = port_numbers(devices[i], chain, static_cast<int>(sizeof(chain)));
+                    if (n > 0 && n <= static_cast<int>(sizeof(chain))) {
+                        port = std::to_string(bus(devices[i])) + "-";
+                        for (int j = 0; j < n; ++j) {
+                            if (j) port += ".";
+                            port += std::to_string(chain[j]);
+                        }
+                    }
+                }
+                result.push_back({bus(devices[i]), address(devices[i]), d.product, d.vendor, bluetooth && !apple, port});
+            }
         }
         if (devices) free_list(devices, 1);
         exit(context);
