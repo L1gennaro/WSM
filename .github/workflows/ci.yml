@@ -76,13 +76,16 @@ jobs:
           $sdkVersion = Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory |
             Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
           if (-not (Test-Path (Join-Path $compiler 'cl.exe'))) { throw "MSVC compiler not found: $compiler" }
-          if (-not (Test-Path (Join-Path $env:VCToolsInstallDir 'include/assert.h'))) { throw "MSVC headers not found: $env:VCToolsInstallDir" }
+          $ucrt = Join-Path $sdkRoot "Include/$sdkVersion/ucrt/assert.h"
+          if (-not (Test-Path -LiteralPath $ucrt)) { throw "UCRT assert.h not found: $ucrt" }
           $testScript = Join-Path $env:GITHUB_WORKSPACE 'vendor/reims-libusb/tests/windows_instance_id.ps1'
           $scriptText = Get-Content -LiteralPath $testScript -Raw
+          $originalScriptText = $scriptText
           $scriptText = $scriptText.Replace(
             '$vc = [IO.Path]::GetFullPath((Join-Path $CompilerDirectory ''../../..''))',
             '$vc = [IO.Path]::GetFullPath($env:VCToolsInstallDir)'
           )
+          if ($scriptText -eq $originalScriptText) { throw 'Could not apply the MSVC toolchain-root correction to the libusb fixture script.' }
           Set-Content -LiteralPath $testScript -Value $scriptText -Encoding utf8NoBOM -NoNewline
           $output = Join-Path $env:GITHUB_WORKSPACE 'build/iphone-usb-backend'
           & $testScript -Output $output -CompilerDirectory $compiler -SdkDirectory $sdkRoot -SdkVersion $sdkVersion
