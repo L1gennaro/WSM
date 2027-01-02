@@ -16,6 +16,8 @@
 #include <fstream>
 #include <filesystem>
 #include <cstdlib>
+#include <algorithm>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <set>
@@ -28,6 +30,10 @@ namespace wsm::runtime {
 class UsbBridge {
 public:
     explicit UsbBridge(std::string root) : root_(std::move(root)) {}
+    ~UsbBridge() {
+        request_driver_session_stop();
+        if (driver_process_) CloseHandle(driver_process_);
+    }
 
     static bool is_ios_device(const UsbAppleDevice& d) {
         // Apple's iPhone, iPod touch and iPad product ids are 0x1290-0x12af.
