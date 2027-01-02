@@ -66,7 +66,7 @@ jobs:
           if (!(Test-Path -LiteralPath $bash)) { throw "MSYS2 bash not found: $bash" }
           $root = (& $cygpath -u $env:GITHUB_WORKSPACE).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'Could not convert the WSM checkout path for MSYS2.' }
-          & $bash -lc "cd '$root' && bash scripts/prepare-reims-vgpu-wsm.sh"
+          & $bash -lc ('export PATH="/c/Program Files/Git/cmd:$PATH" && cd "' + $root + '" && bash scripts/prepare-reims-vgpu-wsm.sh')
           if ($LASTEXITCODE -ne 0) { throw "Pinned source preparation failed: $LASTEXITCODE" }
 
       - name: Build Reims vGPU and patched Windows QEMU
